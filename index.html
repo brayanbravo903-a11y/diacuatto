@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Frozen Heart · GLSL</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #03060e;
+      touch-action: none;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+    }
+    .hud {
+      position: fixed;
+      bottom: 18px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      z-index: 10;
+      pointer-events: none;
+    }
+    .btn {
+      pointer-events: auto;
+      background: rgba(8, 15, 30, 0.72);
+      border: 1px solid rgba(155, 215, 255, 0.36);
+      color: #e8f6ff;
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      padding: 7px 13px;
+      border-radius: 999px;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+    }
+    .btn:active { transform: scale(0.95); }
+    .btn.active {
+      background: rgba(125, 211, 252, 0.26);
+      border-color: rgba(244, 196, 255, 0.85);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl"></canvas>
+  <div class="hud">
+    <button class="btn active" data-phase="-1">Auto</button>
+    <button class="btn" data-phase="0">Brote</button>
+    <button class="btn" data-phase="1">Loto</button>
+    <button class="btn" data-phase="2">Aurora</button>
+    <button class="btn" data-phase="3">Corazón</button>
+    <button class="btn" data-phase="4">Estallido</button>
+    <button class="btn" data-phase="5">Prisma</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("gl");
+    const gl = canvas.getContext("webgl", { antialias: true, powerPreference: "high-performance" });
+
+    const VERT = `
+      attribute vec2 aPos;
+      void main() {
+        gl_Position = vec4(aPos, 0.0, 1.0);
+      }
+    `;
+
+    const FRAG = `
+      precision highp float;
+      uniform vec2 uRes;
+      uniform float uTime;
+      uniform vec2 uOrbit;
+      uniform float uPhaseOverride;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(234.34, 435.345));
+        p += dot(p, p + 34.23);
+        return fract(p.x * p.y);
+      }
+
+      float noise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+          mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        mat2 rot = mat2(0.8, -0.6, 0.6, 0.8);
+        for (int i = 0; i < 4; i++) {
+          v += a * noise2(p);
+          p = rot * p * 2.03 + vec2(13.1, 7.7);
+          a *= 0.5;
+        }
+        return v;
+      }
+
+      mat2 rot2(float a) {
+        float c = cos(a), s = sin(a);
+        return mat2(c, -s, s, c);
+      }
+
+      // Red de grietas radiales y fracturadas en el lago helado
+      float iceCracks(vec2 p) {
+        float r = length(p);
+        float ang = atan(p.y, p.x);
+        float n1 = abs(noise2(p * 1.45 + vec2(2.3, -1.7)) - 0.5);
+        float n2 = abs(noise2(p * 3.6 - vec2(4.1, 0.9)) - 0.5);
+        float radial = abs(fract(ang * 3.183 + fbm(p * 0.6) * 0.65) - 0.5);
+        float web = smoothstep(0.055, 0.004, n1) * 0.75 + smoothstep(0.04, 0.003, n2) * 0.45;
+        float spoke = smoothstep(0.032, 0.002, radial) * exp(-r * 0.22) * 0.55;
+        return clamp(web + spoke, 0.0, 1.2);
+      }
+
+      // Pétalo cristalino evaluado en coordenadas polares locales
+      vec3 evalLotus(vec2 p, float openAmt, float t, float hueShift, float coreHeat) {
+        float r = length(p);
+        float ang = atan(p.y, p.x);
+        vec3 acc = vec3(0.0);
+
+        // 3 anillos de pétalos superpuestos
+        for (int ring = 0; ring < 3; ring++) {
+          float rf = float(ring);
+          float petals = 7.0 + rf * 3.0;
+          float rotA = ang + t * (0.14 - rf * 0.05) * (mod(rf, 2.0) < 0.5 ? 1.0 : -1.0) + rf * 0.55;
+          float sector = fract(rotA * petals / 6.2831853) - 0.5;
+          float idx = floor(rotA * petals / 6.2831853);
+          float petalLen = (0.42 + rf * 0.24) * (0.45 + 0.55 * openAmt);
+          float petalW = mix(0.46, 0.20, clamp(r / max(0.001, petalLen), 0.0, 1.0));
+          float mask = smoothstep(petalW, petalW * 0.25, abs(sector)) * smoothstep(petalLen * 1.15, petalLen * 0.22, r);
+          float vein = pow(max(0.0, 1.0 - abs(sector) * 5.2), 2.0) * smoothstep(0.05, petalLen, r);
+          float rim = smoothstep(0.14, 0.01, abs(abs(sector) - petalW * 0.78)) * mask;
+
+          vec3 baseCol = mix(vec3(0.34, 0.74, 1.0), vec3(0.95, 0.72, 0.98), clamp(r * 1.25 + rf * 0.22, 0.0, 1.0));
+          baseCol = mix(baseCol, vec3(1.0, 0.95, 0.99), smoothstep(petalLen * 0.72, petalLen * 1.08, r) * 0.65);
+          baseCol *= 0.85 + 0.25 * sin(idx * 1.7 + hueShift);
+
+          acc += baseCol * mask * (0.48 - rf * 0.08);
+          acc += vec3(0.88, 0.96, 1.0) * (vein * 0.22 + rim * 0.35) * mask;
+        }
+
+        // Centro cálido ámbar/dorado con estambres
+        float core = exp(-r * r * 42.0);
+        float stamens = pow(max(0.0, cos(ang * 18.0 + t * 0.8)), 8.0) * exp(-r * 14.0);
+        acc += mix(vec3(1.0, 0.58, 0.22), vec3(1.0, 0.94, 0.78), core) * (core * 1.45 + stamens * 0.65) * coreHeat;
+        return acc;
+      }
+
+      // Corona de flores en anillo o corazón
+      vec3 evalWreath(vec2 p, float heartMix, float t, float pulse) {
+        vec3 col = vec3(0.0);
+        const int N = 22;
+        for (int i = 0; i < N; i++) {
+          float fi = float(i);
+          float a = fi * 6.2831853 / float(N) + t * 0.12;
+          vec2 circlePt = vec2(cos(a), sin(a)) * 0.64;
+
+          float ht = a - 1.5707963;
+          float hx = 16.0 * pow(sin(ht), 3.0);
+          float hy = 13.0 * cos(ht) - 5.0 * cos(2.0 * ht) - 2.0 * cos(3.0 * ht) - cos(4.0 * ht);
+          vec2 heartPt = vec2(hx, hy + 2.5) * 0.047;
+
+          vec2 center = mix(circlePt, heartPt, heartMix);
+          vec2 local = (p - center) * 5.2;
+          float d = length(local);
+          if (d < 1.35) {
+            float glow = exp(-d * d * 2.4);
+            col += evalLotus(local, 0.92, t + fi * 0.35, fi * 0.7, 0.85 + 0.25 * pulse) * glow * 0.55;
+          }
+        }
+        return col;
+      }
+
+      // Prisma cristalino 3D en espiral con dispersión
+      vec3 evalPrism(vec2 uv, float t) {
+        vec2 p = uv * rot2(0.42 + sin(t * 0.35) * 0.12);
+        vec3 sum = vec3(0.0);
+        for (int i = 0; i < 6; i++) {
+          float fi = float(i);
+          float ang = t * 0.45 + fi * 0.32;
+          vec2 q = p * rot2(ang);
+          float facet = abs(q.x * 1.15 + q.y * 0.55) + abs(q.y * 1.1 - q.x * 0.45);
+          float body = smoothstep(0.68 - fi * 0.05, 0.12, facet) * smoothstep(1.15, 0.35, length(p));
+          float edge = smoothstep(0.045, 0.004, abs(facet - (0.42 - fi * 0.03)));
+
+          vec3 disp = vec3(
+            0.55 + 0.45 * sin(facet * 14.0 + t + fi),
+            0.72 + 0.28 * sin(facet * 14.0 + t + fi + 2.0),
+            0.95 + 0.05 * cos(facet * 10.0 - t)
+          );
+          vec3 warmGlint = vec3(1.0, 0.74, 0.42) * pow(max(0.0, sin(q.x * 9.0 - q.y * 7.0 + t * 2.0)), 12.0);
+          sum += (disp * body * 0.34 + vec3(0.88, 0.97, 1.0) * edge * 0.55 + warmGlint * body * 0.45);
+        }
+        return sum;
+      }
+
+      // Cielo nocturno con aurora boreal, montañas nevadas y cabaña
+      vec3 evalSky(vec2 uv, float t) {
+        vec3 sky = mix(vec3(0.02, 0.05, 0.12), vec3(0.07, 0.18, 0.34), smoothstep(0.0, 0.95, uv.y));
+
+        // Estrellas
+        vec2 sg = uv * vec2(220.0, 85.0);
+        float sh = hash21(floor(sg));
+        if (sh > 0.992 && uv.y > 0.22) {
+          float tw = 0.55 + 0.45 * sin(t * 2.4 + sh * 120.0);
+          sky += vec3(0.78, 0.93, 1.0) * tw * smoothstep(0.22, 0.55, uv.y);
+        }
+
+        // Cortinas de aurora boreal
+        float a1 = fbm(vec2(uv.x * 3.8 + t * 0.05, t * 0.025));
+        float a2 = fbm(vec2(uv.x * 7.2 - t * 0.04, 3.1));
+        float band = smoothstep(0.24, 0.62, uv.y) * smoothstep(1.0, 0.45, uv.y);
+        float ribbon = smoothstep(0.32, 0.85, a1 * 0.65 + a2 * 0.45) * band;
+        vec3 aurCol = mix(vec3(0.08, 0.88, 0.78), vec3(0.56, 0.34, 0.96), smoothstep(0.45, 0.92, uv.y));
+        sky += aurCol * ribbon * 0.92;
+
+        // Montañas nevadas
+        float mBack = 0.26 + 0.13 * sin(uv.x * 7.5 + 0.8) + 0.06 * fbm(vec2(uv.x * 14.0, 1.2));
+        float mFront = 0.19 + 0.08 * cos(uv.x * 12.0 - 1.4) + 0.03 * fbm(vec2(uv.x * 24.0, 5.4));
+        if (uv.y < mBack) {
+          float snow = smoothstep(mBack - 0.06, mBack, uv.y);
+          sky = mix(vec3(0.04, 0.09, 0.18), vec3(0.52, 0.72, 0.88), snow * 0.82);
+        }
+        if (uv.y < mFront) {
+          sky = mix(vec3(0.02, 0.05, 0.12), vec3(0.14, 0.26, 0.42), smoothstep(0.0, mFront, uv.y) * 0.55);
+        }
+
+        // Cabaña iluminada en la orilla
+        vec2 cab = (uv - vec2(0.56, 0.155)) * vec2(150.0, 110.0);
+        float winGlow = exp(-dot(cab, cab) * 0.45);
+        sky += vec3(1.0, 0.72, 0.34) * winGlow * 1.15;
+
+        return sky;
+      }
+
+      // Explosión de partículas / chispas
+      vec3 evalBurst(vec2 p, float t, float k) {
+        vec3 col = vec3(0.0);
+        for (int i = 0; i < 64; i++) {
+          float fi = float(i);
+          float a = hash21(vec2(fi, 1.3)) * 6.2831853;
+          float spd = 0.18 + hash21(vec2(fi, 7.9)) * 0.82;
+          float drift = fract(k * 0.85 + hash21(vec2(fi, 3.1)));
+          vec2 pos = vec2(cos(a), sin(a)) * spd * (0.15 + drift * 1.25);
+          pos.y -= drift * drift * 0.28;
+          float d = length(p - pos);
+          float star = 0.0045 / (d * d + 0.0035) * (1.0 - drift * 0.7);
+          vec3 c = mix(vec3(0.45, 0.88, 1.0), vec3(1.0, 0.86, 0.96), hash21(vec2(fi, 9.2)));
+          col += c * star * 0.18;
+        }
+        return col;
+      }
+
+      void main() {
+        vec2 uv = gl_FragCoord.xy / uRes;
+        float aspect = uRes.x / max(1.0, uRes.y);
+        vec2 p = (uv - 0.5) * vec2(aspect, 1.0) * 2.0;
+        p *= rot2(uOrbit.x * 0.22);
+        p.y += uOrbit.y * 0.18;
+
+        float t = uTime;
+        float cycle = mod(t, 24.0);
+        int phase = int(floor(cycle / 4.0));
+        if (uPhaseOverride >= 0.0) {
+          phase = int(uPhaseOverride);
+        }
+        float localT = fract(cycle / 4.0);
+
+        float horizon = 0.36;
+        vec3 col = vec3(0.0);
+
+        // Cielo + lago helado con reflejo
+        if (uv.y >= horizon) {
+          vec2 sUv = vec2(uv.x, (uv.y - horizon) / (1.0 - horizon));
+          col = evalSky(sUv, t);
+        } else {
+          float depth = (horizon - uv.y) / horizon;
+          vec2 reflUv = vec2(uv.x + sin(depth * 24.0 - t * 2.2) * 0.014 * depth, clamp(1.0 - depth * 0.85, 0.0, 1.0));
+          vec3 reflSky = evalSky(reflUv, t) * 0.52;
+          float cracks = iceCracks(vec2(p.x * 1.4, depth * 5.2 + t * 0.12));
+          vec3 iceBase = mix(vec3(0.03, 0.11, 0.22), vec3(0.01, 0.03, 0.07), depth);
+          col = iceBase + reflSky * (1.0 - depth * 0.45) + vec3(0.55, 0.88, 1.0) * cracks * 0.36;
+        }
+
+        vec2 flowerP = (p - vec2(0.0, -0.06)) * vec2(1.0, 1.08);
+        vec3 fg = vec3(0.0);
+
+        if (phase == 0) {
+          // Brote cristalino con dispersión
+          float openAmt = smoothstep(0.0, 1.0, localT);
+          fg = evalPrism(flowerP * 1.35, t) * (1.0 - openAmt * 0.45);
+          fg += evalLotus(flowerP * 1.55, openAmt * 0.65, t, 0.4, 0.65);
+        } else if (phase == 1) {
+          // Flor de loto pastel/lavanda abierta con núcleo cálido
+          float openAmt = 0.65 + 0.35 * smoothstep(0.0, 0.7, localT);
+          fg = evalLotus(flowerP * 1.18, openAmt, t, 1.4, 1.15);
+        } else if (phase == 2) {
+          // Panorámica de jardín de lotos sobre el lago
+          fg = evalWreath(flowerP * 0.88, 0.0, t, 0.5 + 0.5 * sin(t * 2.0));
+          fg += evalLotus(flowerP * 1.35, 0.95, t, 2.1, 1.0) * 0.55;
+        } else if (phase == 3) {
+          // Transición a corona en forma de corazón
+          float hMix = smoothstep(0.15, 0.85, localT);
+          fg = evalWreath(flowerP * 0.84, hMix, t, 0.6 + 0.4 * sin(t * 2.4));
+        } else if (phase == 4) {
+          // Estallido de partículas sobre grietas
+          fg = evalBurst(flowerP * 0.85, t, localT);
+          float cracks = iceCracks(flowerP * 2.4);
+          fg += vec3(0.55, 0.88, 1.0) * cracks * 0.42 * (1.0 - localT * 0.5);
+        } else {
+          // Prisma cristalino 3D final
+          fg = evalPrism(flowerP * 1.15, t) * 1.25;
+        }
+
+        // Reflejo de la flor principal bajo el horizonte
+        if (uv.y < horizon) {
+          float rDepth = (horizon - uv.y) / horizon;
+          float ripple = sin(rDepth * 34.0 - t * 3.0) * 0.05 * rDepth;
+          vec2 rp = vec2(flowerP.x + ripple, -flowerP.y - 0.15);
+          col += fg * exp(-rDepth * 2.3) * 0.58;
+          col += evalLotus(rp * 1.1, 0.85, t, 0.0, 0.8) * exp(-rDepth * 3.2) * 0.25;
+        }
+
+        col += fg;
+
+        // Polvo luminoso ambiental
+        vec2 dustGrid = uv * vec2(70.0, 110.0) + vec2(sin(t * 0.2) * 2.0, -t * 2.4);
+        float dHash = hash21(floor(dustGrid));
+        if (dHash > 0.994) {
+          float tw = 0.4 + 0.6 * sin(t * 3.2 + dHash * 90.0);
+          col += vec3(0.75, 0.94, 1.0) * tw * 0.65;
+        }
+
+        // Tone mapping y viñeta
+        col = col / (1.0 + col * 0.35);
+        col = pow(max(col, 0.0), vec3(0.92));
+        float vig = smoothstep(1.35, 0.35, length((uv - 0.5) * vec2(aspect, 1.0)));
+        col *= mix(0.68, 1.08, vig);
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `;
+
+    function compile(type, src) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+        console.error(gl.getShaderInfoLog(s));
+      }
+      return s;
+    }
+
+    const prog = gl.createProgram();
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, VERT));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FRAG));
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, "aPos");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+    const uRes = gl.getUniformLocation(prog, "uRes");
+    const uTime = gl.getUniformLocation(prog, "uTime");
+    const uOrbit = gl.getUniformLocation(prog, "uOrbit");
+    const uPhaseOverride = gl.getUniformLocation(prog, "uPhaseOverride");
+
+    let dpr = 1;
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+      canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+      canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+      gl.viewport(0, 0, canvas.width, canvas.height);
+    }
+    resize();
+    window.addEventListener("resize", resize);
+
+    let phaseOverride = -1;
+    const buttons = Array.from(document.querySelectorAll(".btn"));
+    buttons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        phaseOverride = Number(btn.dataset.phase);
+        buttons.forEach((b) => b.classList.toggle("active", b === btn));
+      });
+    });
+
+    let dragging = false, lastX = 0, lastY = 0;
+    let orbitX = 0, orbitY = 0;
+    canvas.addEventListener("pointerdown", (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+    window.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      orbitX += (e.clientX - lastX) * 0.006;
+      orbitY += (e.clientY - lastY) * 0.006;
+      lastX = e.clientX; lastY = e.clientY;
+    });
+    window.addEventListener("pointerup", () => { dragging = false; });
+
+    const start = performance.now();
+    function frame(now) {
+      const t = (now - start) / 1000;
+      gl.uniform2f(uRes, canvas.width, canvas.height);
+      gl.uniform1f(uTime, t);
+      gl.uniform2f(uOrbit, orbitX, orbitY);
+      gl.uniform1f(uPhaseOverride, phaseOverride);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
